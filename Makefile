@@ -1,0 +1,100 @@
+KERNEL_VERSION := 7.1.5
+KERNEL_ARCHIVE := linux-$(KERNEL_VERSION).tar.xz
+KERNEL_URL := https://cdn.kernel.org/pub/linux/kernel/v7.x/$(KERNEL_ARCHIVE)
+KERNEL_SHA256 := 22a0196b3cbcdf34dc27b77561f4d040585fd3447edc9ab3531a1ac79e3041e7
+
+BUILD := .build
+KERNEL_SOURCE := $(BUILD)/linux-$(KERNEL_VERSION)
+KERNEL_OUTPUT := $(BUILD)/kernel
+BZIMAGE := $(KERNEL_OUTPUT)/arch/x86/boot/bzImage
+INIT := packages/vibe-init/target/x86_64-unknown-linux-gnu/release/vibe-init
+INITRAMFS := $(BUILD)/initramfs.cpio.gz
+JOBS ?= $(shell nproc)
+
+.PHONY: all release fetch packages rootfs check smoke run clean
+
+all: release
+
+release: $(BZIMAGE) $(INITRAMFS)
+
+fetch: $(KERNEL_ARCHIVE)
+	@echo "$(KERNEL_SHA256)  $(KERNEL_ARCHIVE)" | sha256sum -c -
+
+$(KERNEL_ARCHIVE):
+	curl --fail --location --output $@ $(KERNEL_URL)
+
+$(KERNEL_SOURCE)/.extracted: $(KERNEL_ARCHIVE)
+	@echo "$(KERNEL_SHA256)  $(KERNEL_ARCHIVE)" | sha256sum -c -
+	mkdir -p $(BUILD)
+	tar -xf $(KERNEL_ARCHIVE) -C $(BUILD)
+	touch $@
+
+$(KERNEL_OUTPUT)/.configured: $(KERNEL_SOURCE)/.extracted kernel/x86_64.fragment
+	mkdir -p $(KERNEL_OUTPUT)
+	$(MAKE) -C $(KERNEL_SOURCE) O=$(CURDIR)/$(KERNEL_OUTPUT) LLVM=1 tinyconfig
+	cd $(KERNEL_SOURCE) && scripts/kconfig/merge_config.sh -m \
+		-O $(CURDIR)/$(KERNEL_OUTPUT) \
+		$(CURDIR)/$(KERNEL_OUTPUT)/.config \
+		$(CURDIR)/kernel/x86_64.fragment
+	$(MAKE) -C $(KERNEL_SOURCE) O=$(CURDIR)/$(KERNEL_OUTPUT) LLVM=1 olddefconfig
+	touch $@
+
+$(BZIMAGE): $(KERNEL_OUTPUT)/.configured
+	$(MAKE) -C $(KERNEL_SOURCE) O=$(CURDIR)/$(KERNEL_OUTPUT) \
+		LLVM=1 -j$(JOBS) \
+		KBUILD_BUILD_TIMESTAMP=1970-01-01 \
+		KBUILD_BUILD_USER=vibeOS \
+		KBUILD_BUILD_HOST=vibeOS \
+		bzImage
+
+packages:
+	cd packages/vibe-init && cargo build --release
+
+$(INIT): packages
+
+rootfs: $(INIT)
+	rm -rf $(BUILD)/rootfs
+	mkdir -p $(BUILD)/rootfs
+	cp -a rootfs/. $(BUILD)/rootfs/
+	mkdir -p $(BUILD)/rootfs/dev $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys \
+		$(BUILD)/rootfs/tmp $(BUILD)/rootfs/sbin
+	install -m 755 $(INIT) $(BUILD)/rootfs/sbin/vibe-init
+	find $(BUILD)/rootfs -exec touch -h -d @0 {} +
+
+$(INITRAMFS): rootfs
+	cd $(BUILD)/rootfs && \
+		find . -print0 | LC_ALL=C sort -z | \
+		cpio --null --create --format=newc --owner=0:0 --reproducible 2>/dev/null | \
+		gzip -n -9 > $(CURDIR)/$(INITRAMFS)
+
+check: packages
+	cargo test --manifest-path packages/vibe-rt/Cargo.toml
+	! readelf -l $(INIT) | grep -q INTERP
+	! readelf -d $(INIT) | grep -q NEEDED
+
+smoke: release check
+	@set +e; \
+	timeout 15s qemu-system-x86_64 \
+		-m 256M \
+		-kernel $(BZIMAGE) \
+		-initrd $(INITRAMFS) \
+		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1" \
+		-nographic -no-reboot \
+		> $(BUILD)/serial.log 2>&1; \
+	status=$$?; \
+	set -e; \
+	test $$status -eq 124
+	grep -F "vibeOS ready" $(BUILD)/serial.log
+
+run: release
+	qemu-system-x86_64 \
+		-m 256M \
+		-kernel $(BZIMAGE) \
+		-initrd $(INITRAMFS) \
+		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1" \
+		-nographic -no-reboot
+
+clean:
+	rm -rf .build
+	cargo clean --manifest-path packages/vibe-init/Cargo.toml
+	cargo clean --manifest-path packages/vibe-rt/Cargo.toml

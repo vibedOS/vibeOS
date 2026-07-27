@@ -1,0 +1,21 @@
+name: boot
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - run: rustup toolchain install 1.94.0 --profile minimal
+      - run: |
+          sudo apt-get update
+          sudo apt-get install --yes bc bison clang cpio flex libelf-dev lld qemu-system-x86 xz-utils
+      - run: make smoke

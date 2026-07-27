@@ -1,0 +1,14 @@
+# vibeOS
+
+A Linux distribution with a userspace written from scratch in Rust.
+
+The first milestone boots Linux 7.1.5 in QEMU and starts a statically linked,
+libc-free Rust PID 1.
+
+```sh
+make smoke
+make run
+```
+
+The vibeOS code in this repository is MIT licensed. Linux is downloaded from
+kernel.org and remains licensed under `GPL-2.0 WITH Linux-syscall-note`.

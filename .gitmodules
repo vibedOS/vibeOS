@@ -1,0 +1,6 @@
+[submodule "packages/vibe-rt"]
+	path = packages/vibe-rt
+	url = https://github.com/vibedOS/vibe-rt.git
+[submodule "packages/vibe-init"]
+	path = packages/vibe-init
+	url = https://github.com/vibedOS/vibe-init.git
