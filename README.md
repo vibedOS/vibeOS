@@ -2,8 +2,8 @@
 
 A Linux distribution with a userspace written from scratch in Rust.
 
-The first milestone boots Linux 7.1.5 in QEMU and starts a statically linked,
-libc-free Rust PID 1.
+The current milestone boots Linux 7.1.5 in QEMU, starts a statically linked,
+libc-free Rust PID 1, and opens the `vibe-sh` serial console.
 
 ```sh
 make smoke
