@@ -8,6 +8,7 @@ KERNEL_SOURCE := $(BUILD)/linux-$(KERNEL_VERSION)
 KERNEL_OUTPUT := $(BUILD)/kernel
 BZIMAGE := $(KERNEL_OUTPUT)/arch/x86/boot/bzImage
 INIT := packages/vibe-init/target/x86_64-unknown-linux-gnu/release/vibe-init
+VIBE_SH := packages/vibe-sh/target/x86_64-unknown-linux-gnu/release/vibe-sh
 INITRAMFS := $(BUILD)/initramfs.cpio.gz
 JOBS ?= $(shell nproc)
 
@@ -49,16 +50,19 @@ $(BZIMAGE): $(KERNEL_OUTPUT)/.configured
 
 packages:
 	cd packages/vibe-init && cargo build --release
+	cd packages/vibe-sh && cargo build --release
 
 $(INIT): packages
+$(VIBE_SH): packages
 
-rootfs: $(INIT)
+rootfs: $(INIT) $(VIBE_SH)
 	rm -rf $(BUILD)/rootfs
 	mkdir -p $(BUILD)/rootfs
 	cp -a rootfs/. $(BUILD)/rootfs/
 	mkdir -p $(BUILD)/rootfs/dev $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys \
-		$(BUILD)/rootfs/tmp $(BUILD)/rootfs/sbin
+		$(BUILD)/rootfs/tmp $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin
 	install -m 755 $(INIT) $(BUILD)/rootfs/sbin/vibe-init
+	install -m 755 $(VIBE_SH) $(BUILD)/rootfs/bin/vibe-sh
 	find $(BUILD)/rootfs -exec touch -h -d @0 {} +
 
 $(INITRAMFS): rootfs
@@ -71,6 +75,9 @@ check: packages
 	cargo test --manifest-path packages/vibe-rt/Cargo.toml
 	! readelf -l $(INIT) | grep -q INTERP
 	! readelf -d $(INIT) | grep -q NEEDED
+	! readelf -l $(VIBE_SH) | grep -q INTERP
+	! readelf -d $(VIBE_SH) | grep -q NEEDED
+	test "$$($(VIBE_SH) -c 'echo shell works')" = "shell works"
 
 smoke: release check
 	@set +e; \
@@ -85,6 +92,8 @@ smoke: release check
 	set -e; \
 	test $$status -eq 124
 	grep -F "vibeOS ready" $(BUILD)/serial.log
+	grep -F "vibe-sh 0.1" $(BUILD)/serial.log
+	grep -F "vibe$$ " $(BUILD)/serial.log
 
 run: release
 	qemu-system-x86_64 \
@@ -98,3 +107,4 @@ clean:
 	rm -rf .build
 	cargo clean --manifest-path packages/vibe-init/Cargo.toml
 	cargo clean --manifest-path packages/vibe-rt/Cargo.toml
+	cargo clean --manifest-path packages/vibe-sh/Cargo.toml

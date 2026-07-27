@@ -4,3 +4,6 @@
 [submodule "packages/vibe-init"]
 	path = packages/vibe-init
 	url = https://github.com/vibedOS/vibe-init.git
+[submodule "packages/vibe-sh"]
+	path = packages/vibe-sh
+	url = https://github.com/vibedOS/vibe-sh.git
