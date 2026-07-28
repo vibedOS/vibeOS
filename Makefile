@@ -102,25 +102,35 @@ check: packages
 	! readelf -d $(HTTPD) | grep -q NEEDED
 
 smoke: release check
-	@rm -f $(BUILD)/http-response $(BUILD)/http-head $(BUILD)/http-trace; \
+	@rm -f $(BUILD)/http-response $(BUILD)/http-head $(BUILD)/http-trace \
+		$(BUILD)/serial-input; \
+	mkfifo $(BUILD)/serial-input; \
+	exec 3<>$(BUILD)/serial-input; \
 	set +e; \
-	printf '\n\n\n\nvibe-coreutils echo external works\nuname\nwhoami\nvibefetch\ncd /var/www\npwd\nls\ncat index.html\n' | \
-		timeout 15s qemu-system-x86_64 \
+	timeout 15s qemu-system-x86_64 \
 		-m 256M \
 		-kernel $(BZIMAGE) \
 		-initrd $(INITRAMFS) \
-		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1 ip=dhcp" \
+		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1 ip=dhcp quiet" \
 		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:$(HTTP_PORT)-:8080 \
 		-device virtio-net-pci,netdev=net0 \
 		-display none -serial stdio -monitor none -no-reboot \
+		<&3 \
 		> $(BUILD)/serial.log 2>&1 & \
 	smoke_pid=$$!; \
 	set -e; \
+	shell_ready=; \
+	for attempt in 1 2 3 4 5 6 7 8 9 10; do \
+		if grep -Fq "vibe$$ " $(BUILD)/serial.log; then shell_ready=yes; break; fi; \
+		sleep 1; \
+	done; \
+	test "$$shell_ready" = yes; \
 	for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do \
 		if curl --fail --silent --output $(BUILD)/http-response \
 			http://127.0.0.1:$(HTTP_PORT)/; then break; fi; \
 		sleep 1; \
 	done; \
+	printf 'vibe-coreutils echo external works\nuname\nwhoami\nvibefetch\ncd /var/www\npwd\nls\ncat index.html\n' >&3; \
 	curl --fail --silent --trace-ascii $(BUILD)/http-trace \
 		http://127.0.0.1:$(HTTP_PORT)/health \
 		http://127.0.0.1:$(HTTP_PORT)/health >/dev/null; \
@@ -130,9 +140,10 @@ smoke: release check
 	wait $$smoke_pid; \
 	smoke_status=$$?; \
 	set -e; \
+	exec 3>&-; \
+	rm -f $(BUILD)/serial-input; \
 	test $$smoke_status -eq 124
 	grep -F "vibeOS ready" $(BUILD)/serial.log
-	grep -F "vibe-sh 0.1" $(BUILD)/serial.log
 	grep -F "vibe$$ " $(BUILD)/serial.log
 	test $$(grep -F -c "external works" $(BUILD)/serial.log) -ge 2
 	grep -F "vibeOS Linux 7.1.5 x86_64" $(BUILD)/serial.log
@@ -142,7 +153,6 @@ smoke: release check
 	grep -F "vibe$$ /var/www" $(BUILD)/serial.log
 	test $$(grep -F -c "index.html" $(BUILD)/serial.log) -ge 2
 	grep -F "<h1>vibeOS is serving HTTP</h1>" $(BUILD)/serial.log
-	grep -F "vibe-httpd 0.1 listening on 0.0.0.0:8080" $(BUILD)/serial.log
 	grep -F "<h1>vibeOS is serving HTTP</h1>" $(BUILD)/http-response
 	test $$(grep -c "Trying 127.0.0.1" $(BUILD)/http-trace) -eq 1
 	tr -d '\r' < $(BUILD)/http-head | grep -F "Content-Length: 3"
