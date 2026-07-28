@@ -69,7 +69,7 @@ packages:
 	cd packages/vibe-httpd && cargo build --release
 	$(MAKE) -C packages/vibe-pkg guest builder
 	cd packages/vibe-hello && cargo build --release
-	$(PKG_BUILDER) verify $(PACKAGE_KEY) $(HELLO_PACKAGE) $(HELLO)
+	$(PKG_BUILDER) verify $(PACKAGE_KEY) $(HELLO_PACKAGE)
 
 $(INIT): packages
 $(VIBE_SH): packages
@@ -143,7 +143,7 @@ check: packages
 	$(MAKE) -C packages/vibe-pkg check
 	! readelf -l $(HELLO) | grep -q INTERP
 	! readelf -d $(HELLO) | grep -q NEEDED
-	$(PKG_BUILDER) verify $(PACKAGE_KEY) $(HELLO_PACKAGE) $(HELLO)
+	$(PKG_BUILDER) verify $(PACKAGE_KEY) $(HELLO_PACKAGE)
 
 smoke: release check
 	@cp $(SYSTEM_BASE_IMAGE) $(SMOKE_SYSTEM_IMAGE); \
