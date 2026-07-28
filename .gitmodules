@@ -7,3 +7,6 @@
 [submodule "packages/vibe-sh"]
 	path = packages/vibe-sh
 	url = https://github.com/vibedOS/vibe-sh.git
+[submodule "packages/vibe-coreutils"]
+	path = packages/vibe-coreutils
+	url = https://github.com/vibedOS/vibe-coreutils.git
