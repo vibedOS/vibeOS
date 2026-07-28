@@ -24,6 +24,7 @@ SMOKE_DATA_IMAGE := $(BUILD)/smoke-www.ext4
 SYSTEM_SIZE ?= 128M
 JOBS ?= $(shell nproc)
 HTTP_PORT ?= 18080
+PACKAGE_REPO_PORT ?= 18081
 MKFS_EXT4 ?= /usr/sbin/mkfs.ext4
 
 .PHONY: all release fetch packages rootfs system-reset data-reset check smoke run clean
@@ -85,7 +86,9 @@ rootfs: $(INIT) $(VIBE_SH) $(COREUTILS) $(HTTPD) $(PKG)
 	cp -a rootfs/. $(BUILD)/rootfs/
 	mkdir -p $(BUILD)/rootfs/dev $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys \
 		$(BUILD)/rootfs/tmp $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin \
-		$(BUILD)/rootfs/var/lib/vibe-pkg
+		$(BUILD)/rootfs/var/lib/vibe-pkg $(BUILD)/rootfs/etc/vibe-pkg
+	printf 'http://repo.vibeos:%s\n' '$(PACKAGE_REPO_PORT)' \
+		> $(BUILD)/rootfs/etc/vibe-pkg/repository
 	install -m 755 $(INIT) $(BUILD)/rootfs/sbin/vibe-init
 	install -m 755 $(VIBE_SH) $(BUILD)/rootfs/bin/vibe-sh
 	install -m 755 $(COREUTILS) $(BUILD)/rootfs/bin/vibe-coreutils
@@ -126,6 +129,7 @@ data-reset:
 
 check: packages
 	cargo test --manifest-path packages/vibe-rt/Cargo.toml
+	cargo test --manifest-path packages/vibe-net/Cargo.toml
 	! readelf -l $(INIT) | grep -q INTERP
 	! readelf -d $(INIT) | grep -q NEEDED
 	! readelf -l $(VIBE_SH) | grep -q INTERP
@@ -149,7 +153,12 @@ smoke: release check
 	@cp $(SYSTEM_BASE_IMAGE) $(SMOKE_SYSTEM_IMAGE); \
 	$(MAKE) -B $(SMOKE_DATA_IMAGE); \
 	rm -f $(BUILD)/http-response $(BUILD)/http-reboot-response \
-		$(BUILD)/http-head $(BUILD)/http-trace $(BUILD)/serial-input; \
+		$(BUILD)/http-head $(BUILD)/http-trace $(BUILD)/package-repo.log \
+		$(BUILD)/serial-input; \
+	python3 -m http.server $(PACKAGE_REPO_PORT) --bind 127.0.0.1 \
+		--directory rootfs/var/cache/vibe-pkg > $(BUILD)/package-repo.log 2>&1 & \
+	repo_pid=$$!; \
+	trap 'kill "$$repo_pid" 2>/dev/null || true' EXIT INT TERM; \
 	mkfifo $(BUILD)/serial-input; \
 	exec 3<>$(BUILD)/serial-input; \
 	set +e; \
@@ -182,7 +191,7 @@ smoke: release check
 		http://127.0.0.1:$(HTTP_PORT)/health >/dev/null; \
 	curl --fail --silent --head --output $(BUILD)/http-head \
 		http://127.0.0.1:$(HTTP_PORT)/health; \
-	printf 'help\nclear\nvibe-pkg install /var/cache/vibe-pkg/vibe-hello.vpkg\nvibe-hello\nvibe-pkg list\nvibe-pkg remove vibe-hello\nvibe-pkg upgrade /var/cache/vibe-pkg/vibe-hello.vpkg\nvibe-hello\necho root survives > /etc/persisted.txt\nvibe-coreutils echo external works\nuname\nwhoami\nvibefetch\ncd /var/www\npwd\nls\ncat index.html\nmkdir assets\necho persistent works > persisted.txt\necho asset works > assets/status.txt\necho remove me > disposable.txt\nrm disposable.txt\nls\necho first boot complete\nreboot\n' >&3; \
+	printf 'help\nclear\nvibe-pkg install vibe-hello\nvibe-hello\nvibe-pkg list\nvibe-pkg remove vibe-hello\nvibe-pkg upgrade vibe-hello\nvibe-hello\necho root survives > /etc/persisted.txt\nvibe-coreutils echo external works\nuname\nwhoami\nvibefetch\ncd /var/www\npwd\nls\ncat index.html\nmkdir assets\necho persistent works > persisted.txt\necho asset works > assets/status.txt\necho remove me > disposable.txt\nrm disposable.txt\nls\necho first boot complete\nreboot\n' >&3; \
 	set +e; \
 	wait $$smoke_pid; \
 	smoke_status=$$?; \
@@ -195,6 +204,9 @@ smoke: release check
 	grep -F "builtins: help clear echo cd uname pid reboot exit" $(BUILD)/serial.log
 	grep -F "commands: true false whoami vibefetch pwd cat ls mkdir rm vibe-pkg" $(BUILD)/serial.log
 	grep -F "packages: run vibe-pkg list" $(BUILD)/serial.log
+	test $$(grep -F -c "fetching vibe-hello" $(BUILD)/serial.log) -eq 2
+	test $$(grep -F -c '"GET /vibe-hello.vpkg HTTP/1.0" 200 -' \
+		$(BUILD)/package-repo.log) -eq 2
 	test $$(grep -F -c "installed vibe-hello 0.1.0" $(BUILD)/serial.log) -eq 2
 	grep -F "removed vibe-hello" $(BUILD)/serial.log
 	test $$(grep -F -c "hello from a signed vibeOS package" $(BUILD)/serial.log) -eq 2
@@ -255,6 +267,10 @@ smoke: release check
 	grep -F "<h1>vibeOS is serving HTTP</h1>" $(BUILD)/http-reboot-response
 
 run: release
+	@python3 -m http.server $(PACKAGE_REPO_PORT) --bind 127.0.0.1 \
+		--directory rootfs/var/cache/vibe-pkg > $(BUILD)/package-repo.log 2>&1 & \
+	repo_pid=$$!; \
+	trap 'kill "$$repo_pid" 2>/dev/null || true' EXIT INT TERM; \
 	qemu-system-x86_64 \
 		-m 256M \
 		-kernel $(BZIMAGE) \
@@ -272,5 +288,6 @@ clean:
 	cargo clean --manifest-path packages/vibe-sh/Cargo.toml
 	cargo clean --manifest-path packages/vibe-coreutils/Cargo.toml
 	cargo clean --manifest-path packages/vibe-httpd/Cargo.toml
+	cargo clean --manifest-path packages/vibe-net/Cargo.toml
 	$(MAKE) -C packages/vibe-pkg clean
 	cargo clean --manifest-path packages/vibe-hello/Cargo.toml

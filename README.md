@@ -18,6 +18,7 @@ working bring-up system, not yet a general-purpose or production distribution.
 - HTTP/1.1 `GET` and `HEAD` server
 - persistent ext4 web content at `/var/www`
 - Ed25519-verified package install, upgrade, remove, and listing
+- package downloads by name over DNS and HTTP
 - two-boot QEMU smoke test proving persistence
 
 ## Quick start
@@ -28,7 +29,7 @@ vibeOS currently builds and runs on a Linux host.
 git clone --recurse-submodules https://github.com/vibedOS/vibeOS.git
 cd vibeOS
 rustup toolchain install 1.94.0 --profile minimal
-sudo apt-get install bc bison clang cpio curl e2fsprogs flex libelf-dev lld llvm make qemu-system-x86 xz-utils
+sudo apt-get install bc bison clang cpio curl e2fsprogs flex libelf-dev lld llvm make python3 qemu-system-x86 xz-utils
 make run
 ```
 
@@ -101,9 +102,19 @@ vibe-pkg list
 vibe-pkg remove vibe-hello
 ```
 
-`upgrade` accepts the same package path as `install`. Packages are verified
-against the Ed25519 trust root in `keys/vibe-packages.pub`, staged with
-`fsync`, and atomically renamed into `/bin`.
+`upgrade` accepts the same package name or local path as `install`. Packages
+are verified against the Ed25519 trust root in `keys/vibe-packages.pub`,
+staged with `fsync`, and atomically renamed into `/bin`.
+
+`make run` also starts a local development repository. Install from it by
+package name:
+
+```sh
+vibe-pkg install vibe-hello
+```
+
+The repository URL lives at `/etc/vibe-pkg/repository`. Name lookup checks
+`/etc/hosts` before sending a DNS A query through `/etc/resolv.conf`.
 
 ## Persistent storage
 
@@ -152,6 +163,7 @@ included here as a submodule.
 | [`vibe-sh`](https://github.com/vibedOS/vibe-sh) | interactive shell and command execution |
 | [`vibe-coreutils`](https://github.com/vibedOS/vibe-coreutils) | multicall Unix utilities and `vibefetch` |
 | [`vibe-httpd`](https://github.com/vibedOS/vibe-httpd) | bounded HTTP/1.1 server |
+| [`vibe-net`](https://github.com/vibedOS/vibe-net) | allocator-free DNS and HTTP client |
 | [`vibe-pkg`](https://github.com/vibedOS/vibe-pkg) | signed package manager and host package builder |
 | [`vibe-hello`](https://github.com/vibedOS/vibe-hello) | first installable package and persistence check |
 
@@ -162,9 +174,9 @@ configuration lives in `kernel/x86_64.fragment`.
 
 vibeOS currently targets QEMU x86_64, runs services as root, and relies on the
 kernel's boot-time DHCP support. Packages currently contain one `/bin`
-executable and do not yet support dependencies or remote repositories. The OS
-also lacks an installer, user database, DNS/TLS tools, and general hardware
-support.
+executable and do not yet support dependencies. Package downloads use plain
+HTTP, with Ed25519 signatures providing authenticity but not privacy. The OS
+also lacks an installer, TLS, and general hardware support.
 
 ## License
 
