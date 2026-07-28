@@ -19,3 +19,6 @@
 [submodule "packages/vibe-hello"]
 	path = packages/vibe-hello
 	url = https://github.com/vibedOS/vibe-hello.git
+[submodule "packages/vibe-net"]
+	path = packages/vibe-net
+	url = https://github.com/vibedOS/vibe-net.git
