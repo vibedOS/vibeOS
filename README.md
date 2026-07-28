@@ -11,5 +11,8 @@ make smoke
 make run
 ```
 
+With `make run` active, the server is available at
+`http://127.0.0.1:18080/`.
+
 The vibeOS code in this repository is MIT licensed. Linux is downloaded from
 kernel.org and remains licensed under `GPL-2.0 WITH Linux-syscall-note`.

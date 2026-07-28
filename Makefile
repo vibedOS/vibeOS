@@ -131,7 +131,9 @@ run: release
 		-m 256M \
 		-kernel $(BZIMAGE) \
 		-initrd $(INITRAMFS) \
-		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1" \
+		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1 ip=dhcp" \
+		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:$(HTTP_PORT)-:8080 \
+		-device virtio-net-pci,netdev=net0 \
 		-nographic -no-reboot
 
 clean:
