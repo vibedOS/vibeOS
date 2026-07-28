@@ -76,7 +76,7 @@ rootfs: $(INIT) $(VIBE_SH) $(COREUTILS) $(HTTPD)
 	ln -s vibe-coreutils $(BUILD)/rootfs/bin/false
 	ln -s vibe-coreutils $(BUILD)/rootfs/bin/uname
 	ln -s vibe-coreutils $(BUILD)/rootfs/bin/whoami
-	ln -s vibe-coreutils $(BUILD)/rootfs/bin/neofetch
+	ln -s vibe-coreutils $(BUILD)/rootfs/bin/vibefetch
 	find $(BUILD)/rootfs -exec touch -h -d @0 {} +
 
 $(INITRAMFS): rootfs
@@ -101,7 +101,7 @@ check: packages
 smoke: release check
 	@rm -f $(BUILD)/http-response; \
 	set +e; \
-	printf '\n\n\n\nvibe-coreutils echo external works\nuname\nwhoami\nneofetch\n' | \
+	printf '\n\n\n\nvibe-coreutils echo external works\nuname\nwhoami\nvibefetch\n' | \
 		timeout 15s qemu-system-x86_64 \
 		-m 256M \
 		-kernel $(BZIMAGE) \
