@@ -11,18 +11,26 @@ INIT := packages/vibe-init/target/x86_64-unknown-linux-gnu/release/vibe-init
 VIBE_SH := packages/vibe-sh/target/x86_64-unknown-linux-gnu/release/vibe-sh
 COREUTILS := packages/vibe-coreutils/target/x86_64-unknown-linux-gnu/release/vibe-coreutils
 HTTPD := packages/vibe-httpd/target/x86_64-unknown-linux-gnu/release/vibe-httpd
-INITRAMFS := $(BUILD)/initramfs.cpio.gz
+PKG := packages/vibe-pkg/target/x86_64-unknown-linux-gnu/release/vibe-pkg
+PKG_BUILDER := packages/vibe-pkg/target/release/vibe-pkg-build
+HELLO := packages/vibe-hello/target/x86_64-unknown-linux-gnu/release/vibe-hello
+HELLO_PACKAGE := rootfs/var/cache/vibe-pkg/vibe-hello.vpkg
+PACKAGE_KEY := keys/vibe-packages.pub
+SYSTEM_BASE_IMAGE := $(BUILD)/system-base.ext4
+SYSTEM_IMAGE := $(BUILD)/system.ext4
+SMOKE_SYSTEM_IMAGE := $(BUILD)/smoke-system.ext4
 DATA_IMAGE := $(BUILD)/www.ext4
 SMOKE_DATA_IMAGE := $(BUILD)/smoke-www.ext4
+SYSTEM_SIZE ?= 128M
 JOBS ?= $(shell nproc)
 HTTP_PORT ?= 18080
 MKFS_EXT4 ?= /usr/sbin/mkfs.ext4
 
-.PHONY: all release fetch packages rootfs data-reset check smoke run clean
+.PHONY: all release fetch packages rootfs system-reset data-reset check smoke run clean
 
 all: release
 
-release: $(BZIMAGE) $(INITRAMFS) $(DATA_IMAGE)
+release: $(BZIMAGE) $(SYSTEM_BASE_IMAGE) $(SYSTEM_IMAGE) $(DATA_IMAGE)
 
 fetch: $(KERNEL_ARCHIVE)
 	@echo "$(KERNEL_SHA256)  $(KERNEL_ARCHIVE)" | sha256sum -c -
@@ -59,22 +67,30 @@ packages:
 	cd packages/vibe-sh && cargo build --release
 	cd packages/vibe-coreutils && cargo build --release
 	cd packages/vibe-httpd && cargo build --release
+	$(MAKE) -C packages/vibe-pkg guest builder
+	cd packages/vibe-hello && cargo build --release
+	$(PKG_BUILDER) verify $(PACKAGE_KEY) $(HELLO_PACKAGE) $(HELLO)
 
 $(INIT): packages
 $(VIBE_SH): packages
 $(COREUTILS): packages
 $(HTTPD): packages
+$(PKG): packages
+$(PKG_BUILDER): packages
+$(HELLO): packages
 
-rootfs: $(INIT) $(VIBE_SH) $(COREUTILS) $(HTTPD)
+rootfs: $(INIT) $(VIBE_SH) $(COREUTILS) $(HTTPD) $(PKG)
 	rm -rf $(BUILD)/rootfs
 	mkdir -p $(BUILD)/rootfs
 	cp -a rootfs/. $(BUILD)/rootfs/
 	mkdir -p $(BUILD)/rootfs/dev $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys \
-		$(BUILD)/rootfs/tmp $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin
+		$(BUILD)/rootfs/tmp $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin \
+		$(BUILD)/rootfs/var/lib/vibe-pkg
 	install -m 755 $(INIT) $(BUILD)/rootfs/sbin/vibe-init
 	install -m 755 $(VIBE_SH) $(BUILD)/rootfs/bin/vibe-sh
 	install -m 755 $(COREUTILS) $(BUILD)/rootfs/bin/vibe-coreutils
 	install -m 755 $(HTTPD) $(BUILD)/rootfs/sbin/vibe-httpd
+	install -m 755 $(PKG) $(BUILD)/rootfs/bin/vibe-pkg
 	ln -s vibe-coreutils $(BUILD)/rootfs/bin/true
 	ln -s vibe-coreutils $(BUILD)/rootfs/bin/false
 	ln -s vibe-coreutils $(BUILD)/rootfs/bin/uname
@@ -87,11 +103,18 @@ rootfs: $(INIT) $(VIBE_SH) $(COREUTILS) $(HTTPD)
 	ln -s vibe-coreutils $(BUILD)/rootfs/bin/rm
 	find $(BUILD)/rootfs -exec touch -h -d @0 {} +
 
-$(INITRAMFS): rootfs
-	cd $(BUILD)/rootfs && \
-		find . -print0 | LC_ALL=C sort -z | \
-		cpio --null --create --format=newc --owner=0:0 --reproducible 2>/dev/null | \
-		gzip -n -9 > $(CURDIR)/$(INITRAMFS)
+$(SYSTEM_BASE_IMAGE): rootfs
+	rm -f $@.tmp
+	truncate --size $(SYSTEM_SIZE) $@.tmp
+	$(MKFS_EXT4) -q -F -L vibe-root -d $(BUILD)/rootfs $@.tmp
+	mv $@.tmp $@
+
+$(SYSTEM_IMAGE): | $(SYSTEM_BASE_IMAGE)
+	cp $(SYSTEM_BASE_IMAGE) $@
+
+system-reset: $(SYSTEM_BASE_IMAGE)
+	cp $(SYSTEM_BASE_IMAGE) $(SYSTEM_IMAGE).tmp
+	mv $(SYSTEM_IMAGE).tmp $(SYSTEM_IMAGE)
 
 $(DATA_IMAGE) $(SMOKE_DATA_IMAGE):
 	mkdir -p $(BUILD)
@@ -109,16 +132,22 @@ check: packages
 	! readelf -d $(VIBE_SH) | grep -q NEEDED
 	test "$$($(VIBE_SH) -c 'echo shell works')" = "shell works"
 	$(VIBE_SH) -c help | grep -F "builtins: help clear echo cd uname pid reboot exit"
-	$(VIBE_SH) -c help | grep -F "commands: true false whoami vibefetch pwd cat ls mkdir rm"
+	$(VIBE_SH) -c help | grep -F "commands: true false whoami vibefetch pwd cat ls mkdir rm vibe-pkg"
+	$(VIBE_SH) -c help | grep -F "packages: run vibe-pkg list"
 	test "$$($(VIBE_SH) -c clear)" = "$$(printf '\033[2J\033[H')"
 	! readelf -l $(COREUTILS) | grep -q INTERP
 	! readelf -d $(COREUTILS) | grep -q NEEDED
 	test "$$($(COREUTILS) echo coreutils works)" = "coreutils works"
 	! readelf -l $(HTTPD) | grep -q INTERP
 	! readelf -d $(HTTPD) | grep -q NEEDED
+	$(MAKE) -C packages/vibe-pkg check
+	! readelf -l $(HELLO) | grep -q INTERP
+	! readelf -d $(HELLO) | grep -q NEEDED
+	$(PKG_BUILDER) verify $(PACKAGE_KEY) $(HELLO_PACKAGE) $(HELLO)
 
 smoke: release check
-	@$(MAKE) -B $(SMOKE_DATA_IMAGE); \
+	@cp $(SYSTEM_BASE_IMAGE) $(SMOKE_SYSTEM_IMAGE); \
+	$(MAKE) -B $(SMOKE_DATA_IMAGE); \
 	rm -f $(BUILD)/http-response $(BUILD)/http-reboot-response \
 		$(BUILD)/http-head $(BUILD)/http-trace $(BUILD)/serial-input; \
 	mkfifo $(BUILD)/serial-input; \
@@ -127,8 +156,8 @@ smoke: release check
 	timeout 15s qemu-system-x86_64 \
 		-m 256M \
 		-kernel $(BZIMAGE) \
-		-initrd $(INITRAMFS) \
-		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1 ip=dhcp quiet" \
+		-append "console=ttyS0 root=/dev/vda rootfstype=ext4 rootwait rw init=/sbin/vibe-init panic=1 ip=dhcp quiet" \
+		-drive file=$(SMOKE_SYSTEM_IMAGE),format=raw,if=virtio \
 		-drive file=$(SMOKE_DATA_IMAGE),format=raw,if=virtio \
 		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:$(HTTP_PORT)-:8080 \
 		-device virtio-net-pci,netdev=net0 \
@@ -153,7 +182,7 @@ smoke: release check
 		http://127.0.0.1:$(HTTP_PORT)/health >/dev/null; \
 	curl --fail --silent --head --output $(BUILD)/http-head \
 		http://127.0.0.1:$(HTTP_PORT)/health; \
-	printf 'help\nclear\nvibe-coreutils echo external works\nuname\nwhoami\nvibefetch\ncd /var/www\npwd\nls\ncat index.html\nmkdir assets\necho persistent works > persisted.txt\necho asset works > assets/status.txt\necho remove me > disposable.txt\nrm disposable.txt\nls\necho first boot complete\nreboot\n' >&3; \
+	printf 'help\nclear\nvibe-pkg install /var/cache/vibe-pkg/vibe-hello.vpkg\nvibe-hello\nvibe-pkg list\nvibe-pkg remove vibe-hello\nvibe-pkg upgrade /var/cache/vibe-pkg/vibe-hello.vpkg\nvibe-hello\necho root survives > /etc/persisted.txt\nvibe-coreutils echo external works\nuname\nwhoami\nvibefetch\ncd /var/www\npwd\nls\ncat index.html\nmkdir assets\necho persistent works > persisted.txt\necho asset works > assets/status.txt\necho remove me > disposable.txt\nrm disposable.txt\nls\necho first boot complete\nreboot\n' >&3; \
 	set +e; \
 	wait $$smoke_pid; \
 	smoke_status=$$?; \
@@ -164,7 +193,11 @@ smoke: release check
 	grep -F "vibeOS ready" $(BUILD)/serial.log
 	grep -F "vibe$$ " $(BUILD)/serial.log
 	grep -F "builtins: help clear echo cd uname pid reboot exit" $(BUILD)/serial.log
-	grep -F "commands: true false whoami vibefetch pwd cat ls mkdir rm" $(BUILD)/serial.log
+	grep -F "commands: true false whoami vibefetch pwd cat ls mkdir rm vibe-pkg" $(BUILD)/serial.log
+	grep -F "packages: run vibe-pkg list" $(BUILD)/serial.log
+	test $$(grep -F -c "installed vibe-hello 0.1.0" $(BUILD)/serial.log) -eq 2
+	grep -F "removed vibe-hello" $(BUILD)/serial.log
+	test $$(grep -F -c "hello from a signed vibeOS package" $(BUILD)/serial.log) -eq 2
 	test $$(grep -F -c "external works" $(BUILD)/serial.log) -ge 2
 	grep -F "vibeOS Linux 7.1.5 x86_64" $(BUILD)/serial.log
 	tr -d '\r' < $(BUILD)/serial.log | grep -E "(^| )root$$"
@@ -183,8 +216,8 @@ smoke: release check
 	timeout 15s qemu-system-x86_64 \
 		-m 256M \
 		-kernel $(BZIMAGE) \
-		-initrd $(INITRAMFS) \
-		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1 ip=dhcp quiet" \
+		-append "console=ttyS0 root=/dev/vda rootfstype=ext4 rootwait rw init=/sbin/vibe-init panic=1 ip=dhcp quiet" \
+		-drive file=$(SMOKE_SYSTEM_IMAGE),format=raw,if=virtio \
 		-drive file=$(SMOKE_DATA_IMAGE),format=raw,if=virtio \
 		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:$(HTTP_PORT)-:8080 \
 		-device virtio-net-pci,netdev=net0 \
@@ -204,7 +237,7 @@ smoke: release check
 			http://127.0.0.1:$(HTTP_PORT)/; then break; fi; \
 		sleep 1; \
 	done; \
-	printf 'cat /var/www/persisted.txt\ncat /var/www/assets/status.txt\nls /var/www\n' >&3; \
+	printf 'cat /etc/persisted.txt\nvibe-pkg list\nvibe-hello\ncat /var/www/persisted.txt\ncat /var/www/assets/status.txt\nls /var/www\n' >&3; \
 	set +e; \
 	wait $$smoke_pid; \
 	smoke_status=$$?; \
@@ -212,6 +245,9 @@ smoke: release check
 	exec 3>&-; \
 	rm -f $(BUILD)/serial-input; \
 	test $$smoke_status -eq 124
+	grep -F "root survives" $(BUILD)/serial-reboot.log
+	grep -F "vibe-hello" $(BUILD)/serial-reboot.log
+	grep -F "hello from a signed vibeOS package" $(BUILD)/serial-reboot.log
 	grep -F "persistent works" $(BUILD)/serial-reboot.log
 	grep -F "asset works" $(BUILD)/serial-reboot.log
 	grep -F "persisted.txt" $(BUILD)/serial-reboot.log
@@ -222,8 +258,8 @@ run: release
 	qemu-system-x86_64 \
 		-m 256M \
 		-kernel $(BZIMAGE) \
-		-initrd $(INITRAMFS) \
-		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1 ip=dhcp" \
+		-append "console=ttyS0 root=/dev/vda rootfstype=ext4 rootwait rw init=/sbin/vibe-init panic=1 ip=dhcp" \
+		-drive file=$(SYSTEM_IMAGE),format=raw,if=virtio \
 		-drive file=$(DATA_IMAGE),format=raw,if=virtio \
 		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:$(HTTP_PORT)-:8080 \
 		-device virtio-net-pci,netdev=net0 \
@@ -236,3 +272,5 @@ clean:
 	cargo clean --manifest-path packages/vibe-sh/Cargo.toml
 	cargo clean --manifest-path packages/vibe-coreutils/Cargo.toml
 	cargo clean --manifest-path packages/vibe-httpd/Cargo.toml
+	$(MAKE) -C packages/vibe-pkg clean
+	cargo clean --manifest-path packages/vibe-hello/Cargo.toml

@@ -13,3 +13,9 @@
 [submodule "packages/vibe-httpd"]
 	path = packages/vibe-httpd
 	url = https://github.com/vibedOS/vibe-httpd.git
+[submodule "packages/vibe-pkg"]
+	path = packages/vibe-pkg
+	url = https://github.com/vibedOS/vibe-pkg.git
+[submodule "packages/vibe-hello"]
+	path = packages/vibe-hello
+	url = https://github.com/vibedOS/vibe-hello.git

@@ -3,7 +3,7 @@
 vibeOS is a small, experimental x86_64 Linux distribution whose userspace is
 written from scratch in Rust. It boots Linux 7.1.5 in QEMU, starts a
 statically linked, libc-free Rust PID 1, provides an interactive serial shell,
-and serves a page from persistent storage.
+installs signed packages, and serves a page from persistent storage.
 
 The project is deliberately small enough to understand end to end. It is a
 working bring-up system, not yet a general-purpose or production distribution.
@@ -11,12 +11,13 @@ working bring-up system, not yet a general-purpose or production distribution.
 ## What works
 
 - Linux 7.1.5 built from a checked and pinned kernel.org archive
-- reproducible initramfs assembly
+- persistent writable ext4 system root
 - Rust PID 1 with service supervision
 - interactive `vibe-sh` console
 - libc-free Rust core utilities
 - HTTP/1.1 `GET` and `HEAD` server
 - persistent ext4 web content at `/var/www`
+- Ed25519-verified package install, upgrade, remove, and listing
 - two-boot QEMU smoke test proving persistence
 
 ## Quick start
@@ -76,6 +77,7 @@ Run `help` in vibeOS for the current list.
 | `vibefetch` | show the colored system summary |
 | `pid` | print the shell process ID |
 | `true` / `false` | return success or failure |
+| `vibe-pkg` | install, upgrade, remove, or list signed packages |
 | `reboot` | sync storage and reboot |
 | `exit` | leave the current shell; PID 1 starts another |
 
@@ -88,31 +90,52 @@ echo hello from vibeOS > /var/www/hello.txt
 Pipes, quoting, variables, globbing, job control, and input redirection are not
 implemented yet.
 
-## Persistent web content
+## Package management
 
-`make run` creates `.build/www.ext4` once, attaches it as a virtio block
-device, and mounts it at `/var/www`. Files written there survive reboots and
-later `make run` invocations.
-
-Reset the volume to the contents of `rootfs/var/www` with:
+vibeOS includes a signed `vibe-hello` package in its local cache:
 
 ```sh
+vibe-pkg install /var/cache/vibe-pkg/vibe-hello.vpkg
+vibe-hello
+vibe-pkg list
+vibe-pkg remove vibe-hello
+```
+
+`upgrade` accepts the same package path as `install`. Packages are verified
+against the Ed25519 trust root in `keys/vibe-packages.pub`, staged with
+`fsync`, and atomically renamed into `/bin`.
+
+## Persistent storage
+
+`make run` creates `.build/system.ext4` as the writable root filesystem and
+`.build/www.ext4` for separately mounted web content. Installed packages,
+system changes, and web files survive reboots and later runs.
+
+Normal builds never overwrite either user volume. After pulling userspace
+changes, run `make system-reset` to boot the new base system; this deliberately
+removes packages and system edits made inside the previous root volume.
+
+Reset either volume to the current source tree with:
+
+```sh
+make system-reset
 make data-reset
 ```
 
-The smoke test uses a separate disposable image and never resets the user
-volume.
+The smoke test uses separate disposable images and never resets the user
+volumes.
 
 ## Build targets
 
 | Target | Result |
 | --- | --- |
-| `make release` | build the kernel, Rust userspace, initramfs, and web volume |
+| `make release` | build the kernel, Rust userspace, base system image, and persistent volumes |
 | `make run` | build and boot vibeOS interactively in QEMU |
 | `make check` | run host tests and verify the binaries are static and libc-free |
 | `make smoke` | boot twice, exercise the shell and HTTP server, and prove persistence |
 | `make data-reset` | recreate the persistent web volume from the seed files |
-| `make clean` | remove generated kernel and Rust build output |
+| `make system-reset` | recreate the persistent root volume from the latest build |
+| `make clean` | remove all build output, including both persistent user volumes |
 
 Set `JOBS` to control kernel build parallelism and `HTTP_PORT` to change the
 forwarded host port.
@@ -129,16 +152,19 @@ included here as a submodule.
 | [`vibe-sh`](https://github.com/vibedOS/vibe-sh) | interactive shell and command execution |
 | [`vibe-coreutils`](https://github.com/vibedOS/vibe-coreutils) | multicall Unix utilities and `vibefetch` |
 | [`vibe-httpd`](https://github.com/vibedOS/vibe-httpd) | bounded HTTP/1.1 server |
+| [`vibe-pkg`](https://github.com/vibedOS/vibe-pkg) | signed package manager and host package builder |
+| [`vibe-hello`](https://github.com/vibedOS/vibe-hello) | first installable package and persistence check |
 
 The root filesystem seed lives in `rootfs/`, and the minimal x86_64 kernel
 configuration lives in `kernel/x86_64.fragment`.
 
 ## Current limits
 
-vibeOS currently targets QEMU x86_64, boots from an initramfs, runs services
-as root, and relies on the kernel's boot-time DHCP support. It does not yet
-have an installer, package manager, persistent root filesystem, user database,
-DNS/TLS tools, or general hardware support.
+vibeOS currently targets QEMU x86_64, runs services as root, and relies on the
+kernel's boot-time DHCP support. Packages currently contain one `/bin`
+executable and do not yet support dependencies or remote repositories. The OS
+also lacks an installer, user database, DNS/TLS tools, and general hardware
+support.
 
 ## License
 
