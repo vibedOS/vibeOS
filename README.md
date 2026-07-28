@@ -8,7 +8,8 @@ commands from `vibe-coreutils`. It also serves HTTP through `vibe-httpd`.
 The shell includes `cd`, `pwd`, `ls`, `cat`, `uname`, `whoami`, and the
 colored `vibefetch` summary.
 The HTTP index is loaded from `/var/www/index.html` inside the image.
-HTTP/1.1 connections are reused with bounded request and timeout limits.
+HTTP/1.1 `GET` and `HEAD` connections are reused with bounded request and
+timeout limits.
 
 ```sh
 make smoke
