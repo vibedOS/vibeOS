@@ -22,5 +22,5 @@ jobs:
       - run: rustup toolchain install 1.94.0 --profile minimal
       - run: |
           sudo apt-get update
-          sudo apt-get install --yes bc bison clang cpio curl flex libelf-dev lld llvm qemu-system-x86 xz-utils
+          sudo apt-get install --yes bc bison clang cpio curl e2fsprogs flex libelf-dev lld llvm qemu-system-x86 xz-utils
       - run: make smoke
