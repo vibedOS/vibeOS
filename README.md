@@ -1,26 +1,147 @@
 # vibeOS
 
-A Linux distribution with a userspace written from scratch in Rust.
+vibeOS is a small, experimental x86_64 Linux distribution whose userspace is
+written from scratch in Rust. It boots Linux 7.1.5 in QEMU, starts a
+statically linked, libc-free Rust PID 1, provides an interactive serial shell,
+and serves a page from persistent storage.
 
-The current milestone boots Linux 7.1.5 in QEMU, starts a statically linked,
-libc-free Rust PID 1, opens the `vibe-sh` serial console, and runs external
-commands from `vibe-coreutils`. It also serves HTTP through `vibe-httpd`.
-The shell includes `cd`, `pwd`, `ls`, `cat`, `mkdir`, `rm`, output
-redirection, `uname`, `whoami`, and the colored `vibefetch` summary.
-The HTTP index is loaded from a persistent ext4 volume at
-`/var/www/index.html`.
-HTTP/1.1 `GET` and `HEAD` connections are reused with bounded request and
-timeout limits.
+The project is deliberately small enough to understand end to end. It is a
+working bring-up system, not yet a general-purpose or production distribution.
+
+## What works
+
+- Linux 7.1.5 built from a checked and pinned kernel.org archive
+- reproducible initramfs assembly
+- Rust PID 1 with service supervision
+- interactive `vibe-sh` console
+- libc-free Rust core utilities
+- HTTP/1.1 `GET` and `HEAD` server
+- persistent ext4 web content at `/var/www`
+- two-boot QEMU smoke test proving persistence
+
+## Quick start
+
+vibeOS currently builds and runs on a Linux host.
 
 ```sh
-make smoke
+git clone --recurse-submodules https://github.com/vibedOS/vibeOS.git
+cd vibeOS
+rustup toolchain install 1.94.0 --profile minimal
+sudo apt-get install bc bison clang cpio curl e2fsprogs flex libelf-dev lld llvm make qemu-system-x86 xz-utils
 make run
+```
+
+The first build downloads and compiles Linux, so it takes longer than later
+runs. When boot completes, the same terminal becomes the serial console:
+
+```text
+vibeOS ready
+vibe-sh 0.1
+vibe$
+```
+
+Type commands directly after `vibe$`. Run `reboot` to stop the VM cleanly, or
+press `Ctrl-a`, then `x`, to exit QEMU immediately.
+
+While the VM is running, open <http://127.0.0.1:18080/> or:
+
+```sh
+curl http://127.0.0.1:18080/
+curl http://127.0.0.1:18080/health
+```
+
+If port 18080 is already in use, select another host port:
+
+```sh
+make run HTTP_PORT=18081
+```
+
+## Shell commands
+
+Run `help` in vibeOS for the current list.
+
+| Command | Purpose |
+| --- | --- |
+| `help` | list built-ins and installed commands |
+| `clear` | clear the serial terminal |
+| `echo TEXT...` | print text |
+| `cd [DIRECTORY]` | change directory; defaults to `/` |
+| `pwd` | print the current directory |
+| `ls [DIRECTORY]` | list one directory |
+| `cat [FILE...]` | print files or standard input |
+| `mkdir PATH...` | create directories |
+| `rm PATH...` | remove files |
+| `uname` | print the vibeOS kernel identity |
+| `whoami` | print the current user |
+| `vibefetch` | show the colored system summary |
+| `pid` | print the shell process ID |
+| `true` / `false` | return success or failure |
+| `reboot` | sync storage and reboot |
+| `exit` | leave the current shell; PID 1 starts another |
+
+Commands support one output redirection:
+
+```sh
+echo hello from vibeOS > /var/www/hello.txt
+```
+
+Pipes, quoting, variables, globbing, job control, and input redirection are not
+implemented yet.
+
+## Persistent web content
+
+`make run` creates `.build/www.ext4` once, attaches it as a virtio block
+device, and mounts it at `/var/www`. Files written there survive reboots and
+later `make run` invocations.
+
+Reset the volume to the contents of `rootfs/var/www` with:
+
+```sh
 make data-reset
 ```
 
-With `make run` active, the server is available at
-`http://127.0.0.1:18080/`.
-The web volume is reused across runs; `make data-reset` explicitly reseeds it.
+The smoke test uses a separate disposable image and never resets the user
+volume.
 
-The vibeOS code in this repository is MIT licensed. Linux is downloaded from
-kernel.org and remains licensed under `GPL-2.0 WITH Linux-syscall-note`.
+## Build targets
+
+| Target | Result |
+| --- | --- |
+| `make release` | build the kernel, Rust userspace, initramfs, and web volume |
+| `make run` | build and boot vibeOS interactively in QEMU |
+| `make check` | run host tests and verify the binaries are static and libc-free |
+| `make smoke` | boot twice, exercise the shell and HTTP server, and prove persistence |
+| `make data-reset` | recreate the persistent web volume from the seed files |
+| `make clean` | remove generated kernel and Rust build output |
+
+Set `JOBS` to control kernel build parallelism and `HTTP_PORT` to change the
+forwarded host port.
+
+## Repositories
+
+Every userspace component is an independent MIT-licensed Git repository,
+included here as a submodule.
+
+| Repository | Role |
+| --- | --- |
+| [`vibe-rt`](https://github.com/vibedOS/vibe-rt) | `no_std` process entry, Linux syscalls, and shared runtime |
+| [`vibe-init`](https://github.com/vibedOS/vibe-init) | PID 1, filesystem mounting, and service supervision |
+| [`vibe-sh`](https://github.com/vibedOS/vibe-sh) | interactive shell and command execution |
+| [`vibe-coreutils`](https://github.com/vibedOS/vibe-coreutils) | multicall Unix utilities and `vibefetch` |
+| [`vibe-httpd`](https://github.com/vibedOS/vibe-httpd) | bounded HTTP/1.1 server |
+
+The root filesystem seed lives in `rootfs/`, and the minimal x86_64 kernel
+configuration lives in `kernel/x86_64.fragment`.
+
+## Current limits
+
+vibeOS currently targets QEMU x86_64, boots from an initramfs, runs services
+as root, and relies on the kernel's boot-time DHCP support. It does not yet
+have an installer, package manager, persistent root filesystem, user database,
+DNS/TLS tools, or general hardware support.
+
+## License
+
+The vibeOS integration code and every userspace repository are MIT licensed.
+The downloaded Linux source remains under its upstream
+`GPL-2.0 WITH Linux-syscall-note` licensing.

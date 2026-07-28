@@ -108,6 +108,9 @@ check: packages
 	! readelf -l $(VIBE_SH) | grep -q INTERP
 	! readelf -d $(VIBE_SH) | grep -q NEEDED
 	test "$$($(VIBE_SH) -c 'echo shell works')" = "shell works"
+	$(VIBE_SH) -c help | grep -F "builtins: help clear echo cd uname pid reboot exit"
+	$(VIBE_SH) -c help | grep -F "commands: true false whoami vibefetch pwd cat ls mkdir rm"
+	test "$$($(VIBE_SH) -c clear)" = "$$(printf '\033[2J\033[H')"
 	! readelf -l $(COREUTILS) | grep -q INTERP
 	! readelf -d $(COREUTILS) | grep -q NEEDED
 	test "$$($(COREUTILS) echo coreutils works)" = "coreutils works"
@@ -150,7 +153,7 @@ smoke: release check
 		http://127.0.0.1:$(HTTP_PORT)/health >/dev/null; \
 	curl --fail --silent --head --output $(BUILD)/http-head \
 		http://127.0.0.1:$(HTTP_PORT)/health; \
-	printf 'vibe-coreutils echo external works\nuname\nwhoami\nvibefetch\ncd /var/www\npwd\nls\ncat index.html\nmkdir assets\necho persistent works > persisted.txt\necho asset works > assets/status.txt\necho remove me > disposable.txt\nrm disposable.txt\nls\necho first boot complete\nreboot\n' >&3; \
+	printf 'help\nclear\nvibe-coreutils echo external works\nuname\nwhoami\nvibefetch\ncd /var/www\npwd\nls\ncat index.html\nmkdir assets\necho persistent works > persisted.txt\necho asset works > assets/status.txt\necho remove me > disposable.txt\nrm disposable.txt\nls\necho first boot complete\nreboot\n' >&3; \
 	set +e; \
 	wait $$smoke_pid; \
 	smoke_status=$$?; \
@@ -160,6 +163,8 @@ smoke: release check
 	test $$smoke_status -eq 0
 	grep -F "vibeOS ready" $(BUILD)/serial.log
 	grep -F "vibe$$ " $(BUILD)/serial.log
+	grep -F "builtins: help clear echo cd uname pid reboot exit" $(BUILD)/serial.log
+	grep -F "commands: true false whoami vibefetch pwd cat ls mkdir rm" $(BUILD)/serial.log
 	test $$(grep -F -c "external works" $(BUILD)/serial.log) -ge 2
 	grep -F "vibeOS Linux 7.1.5 x86_64" $(BUILD)/serial.log
 	tr -d '\r' < $(BUILD)/serial.log | grep -E "(^| )root$$"
