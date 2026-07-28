@@ -77,6 +77,9 @@ rootfs: $(INIT) $(VIBE_SH) $(COREUTILS) $(HTTPD)
 	ln -s vibe-coreutils $(BUILD)/rootfs/bin/uname
 	ln -s vibe-coreutils $(BUILD)/rootfs/bin/whoami
 	ln -s vibe-coreutils $(BUILD)/rootfs/bin/vibefetch
+	ln -s vibe-coreutils $(BUILD)/rootfs/bin/pwd
+	ln -s vibe-coreutils $(BUILD)/rootfs/bin/cat
+	ln -s vibe-coreutils $(BUILD)/rootfs/bin/ls
 	find $(BUILD)/rootfs -exec touch -h -d @0 {} +
 
 $(INITRAMFS): rootfs
@@ -101,7 +104,7 @@ check: packages
 smoke: release check
 	@rm -f $(BUILD)/http-response $(BUILD)/http-trace; \
 	set +e; \
-	printf '\n\n\n\nvibe-coreutils echo external works\nuname\nwhoami\nvibefetch\n' | \
+	printf '\n\n\n\nvibe-coreutils echo external works\nuname\nwhoami\nvibefetch\ncd /var/www\npwd\nls\ncat index.html\n' | \
 		timeout 15s qemu-system-x86_64 \
 		-m 256M \
 		-kernel $(BZIMAGE) \
@@ -134,6 +137,9 @@ smoke: release check
 	tr -d '\r' < $(BUILD)/serial.log | grep -E "(^| )root$$"
 	grep -F "Kernel: Linux 7.1.5" $(BUILD)/serial.log
 	grep -F "User: root" $(BUILD)/serial.log
+	grep -F "vibe$$ /var/www" $(BUILD)/serial.log
+	test $$(grep -F -c "index.html" $(BUILD)/serial.log) -ge 2
+	grep -F "<h1>vibeOS is serving HTTP</h1>" $(BUILD)/serial.log
 	grep -F "vibe-httpd 0.1 listening on 0.0.0.0:8080" $(BUILD)/serial.log
 	grep -F "<h1>vibeOS is serving HTTP</h1>" $(BUILD)/http-response
 	test $$(grep -c "Trying 127.0.0.1" $(BUILD)/http-trace) -eq 1

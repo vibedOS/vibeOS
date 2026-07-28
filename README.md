@@ -5,7 +5,8 @@ A Linux distribution with a userspace written from scratch in Rust.
 The current milestone boots Linux 7.1.5 in QEMU, starts a statically linked,
 libc-free Rust PID 1, opens the `vibe-sh` serial console, and runs external
 commands from `vibe-coreutils`. It also serves HTTP through `vibe-httpd`.
-The shell includes `uname`, `whoami`, and the colored `vibefetch` summary.
+The shell includes `cd`, `pwd`, `ls`, `cat`, `uname`, `whoami`, and the
+colored `vibefetch` summary.
 The HTTP index is loaded from `/var/www/index.html` inside the image.
 HTTP/1.1 connections are reused with bounded request and timeout limits.
 
