@@ -9,6 +9,7 @@ KERNEL_OUTPUT := $(BUILD)/kernel
 BZIMAGE := $(KERNEL_OUTPUT)/arch/x86/boot/bzImage
 INIT := packages/vibe-init/target/x86_64-unknown-linux-gnu/release/vibe-init
 VIBE_SH := packages/vibe-sh/target/x86_64-unknown-linux-gnu/release/vibe-sh
+COREUTILS := packages/vibe-coreutils/target/x86_64-unknown-linux-gnu/release/vibe-coreutils
 INITRAMFS := $(BUILD)/initramfs.cpio.gz
 JOBS ?= $(shell nproc)
 
@@ -51,11 +52,13 @@ $(BZIMAGE): $(KERNEL_OUTPUT)/.configured
 packages:
 	cd packages/vibe-init && cargo build --release
 	cd packages/vibe-sh && cargo build --release
+	cd packages/vibe-coreutils && cargo build --release
 
 $(INIT): packages
 $(VIBE_SH): packages
+$(COREUTILS): packages
 
-rootfs: $(INIT) $(VIBE_SH)
+rootfs: $(INIT) $(VIBE_SH) $(COREUTILS)
 	rm -rf $(BUILD)/rootfs
 	mkdir -p $(BUILD)/rootfs
 	cp -a rootfs/. $(BUILD)/rootfs/
@@ -63,6 +66,9 @@ rootfs: $(INIT) $(VIBE_SH)
 		$(BUILD)/rootfs/tmp $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin
 	install -m 755 $(INIT) $(BUILD)/rootfs/sbin/vibe-init
 	install -m 755 $(VIBE_SH) $(BUILD)/rootfs/bin/vibe-sh
+	install -m 755 $(COREUTILS) $(BUILD)/rootfs/bin/vibe-coreutils
+	ln -s vibe-coreutils $(BUILD)/rootfs/bin/true
+	ln -s vibe-coreutils $(BUILD)/rootfs/bin/false
 	find $(BUILD)/rootfs -exec touch -h -d @0 {} +
 
 $(INITRAMFS): rootfs
@@ -78,15 +84,18 @@ check: packages
 	! readelf -l $(VIBE_SH) | grep -q INTERP
 	! readelf -d $(VIBE_SH) | grep -q NEEDED
 	test "$$($(VIBE_SH) -c 'echo shell works')" = "shell works"
+	! readelf -l $(COREUTILS) | grep -q INTERP
+	! readelf -d $(COREUTILS) | grep -q NEEDED
+	test "$$($(COREUTILS) echo coreutils works)" = "coreutils works"
 
 smoke: release check
 	@set +e; \
-	timeout 15s qemu-system-x86_64 \
+	printf '\n\n\n\nvibe-coreutils echo external works\n' | timeout 15s qemu-system-x86_64 \
 		-m 256M \
 		-kernel $(BZIMAGE) \
 		-initrd $(INITRAMFS) \
 		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1" \
-		-nographic -no-reboot \
+		-display none -serial stdio -monitor none -no-reboot \
 		> $(BUILD)/serial.log 2>&1; \
 	status=$$?; \
 	set -e; \
@@ -94,6 +103,7 @@ smoke: release check
 	grep -F "vibeOS ready" $(BUILD)/serial.log
 	grep -F "vibe-sh 0.1" $(BUILD)/serial.log
 	grep -F "vibe$$ " $(BUILD)/serial.log
+	grep -F "vibe$$ external works" $(BUILD)/serial.log
 
 run: release
 	qemu-system-x86_64 \
@@ -108,3 +118,4 @@ clean:
 	cargo clean --manifest-path packages/vibe-init/Cargo.toml
 	cargo clean --manifest-path packages/vibe-rt/Cargo.toml
 	cargo clean --manifest-path packages/vibe-sh/Cargo.toml
+	cargo clean --manifest-path packages/vibe-coreutils/Cargo.toml
