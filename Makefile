@@ -102,7 +102,7 @@ check: packages
 	! readelf -d $(HTTPD) | grep -q NEEDED
 
 smoke: release check
-	@rm -f $(BUILD)/http-response $(BUILD)/http-trace; \
+	@rm -f $(BUILD)/http-response $(BUILD)/http-head $(BUILD)/http-trace; \
 	set +e; \
 	printf '\n\n\n\nvibe-coreutils echo external works\nuname\nwhoami\nvibefetch\ncd /var/www\npwd\nls\ncat index.html\n' | \
 		timeout 15s qemu-system-x86_64 \
@@ -124,6 +124,8 @@ smoke: release check
 	curl --fail --silent --trace-ascii $(BUILD)/http-trace \
 		http://127.0.0.1:$(HTTP_PORT)/health \
 		http://127.0.0.1:$(HTTP_PORT)/health >/dev/null; \
+	curl --fail --silent --head --output $(BUILD)/http-head \
+		http://127.0.0.1:$(HTTP_PORT)/health; \
 	set +e; \
 	wait $$smoke_pid; \
 	smoke_status=$$?; \
@@ -143,6 +145,7 @@ smoke: release check
 	grep -F "vibe-httpd 0.1 listening on 0.0.0.0:8080" $(BUILD)/serial.log
 	grep -F "<h1>vibeOS is serving HTTP</h1>" $(BUILD)/http-response
 	test $$(grep -c "Trying 127.0.0.1" $(BUILD)/http-trace) -eq 1
+	tr -d '\r' < $(BUILD)/http-head | grep -F "Content-Length: 3"
 
 run: release
 	qemu-system-x86_64 \
