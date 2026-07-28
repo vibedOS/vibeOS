@@ -4,7 +4,7 @@ A Linux distribution with a userspace written from scratch in Rust.
 
 The current milestone boots Linux 7.1.5 in QEMU, starts a statically linked,
 libc-free Rust PID 1, opens the `vibe-sh` serial console, and runs external
-commands from `vibe-coreutils`.
+commands from `vibe-coreutils`. It also serves HTTP through `vibe-httpd`.
 
 ```sh
 make smoke

@@ -10,3 +10,6 @@
 [submodule "packages/vibe-coreutils"]
 	path = packages/vibe-coreutils
 	url = https://github.com/vibedOS/vibe-coreutils.git
+[submodule "packages/vibe-httpd"]
+	path = packages/vibe-httpd
+	url = https://github.com/vibedOS/vibe-httpd.git
