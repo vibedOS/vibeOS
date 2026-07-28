@@ -132,7 +132,7 @@ smoke: release check
 	grep -F "Kernel: Linux 7.1.5" $(BUILD)/serial.log
 	grep -F "User: root" $(BUILD)/serial.log
 	grep -F "vibe-httpd 0.1 listening on 0.0.0.0:8080" $(BUILD)/serial.log
-	test "$$(cat $(BUILD)/http-response)" = "vibeOS is serving HTTP"
+	grep -F "<h1>vibeOS is serving HTTP</h1>" $(BUILD)/http-response
 
 run: release
 	qemu-system-x86_64 \
