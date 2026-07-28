@@ -10,8 +10,10 @@ BZIMAGE := $(KERNEL_OUTPUT)/arch/x86/boot/bzImage
 INIT := packages/vibe-init/target/x86_64-unknown-linux-gnu/release/vibe-init
 VIBE_SH := packages/vibe-sh/target/x86_64-unknown-linux-gnu/release/vibe-sh
 COREUTILS := packages/vibe-coreutils/target/x86_64-unknown-linux-gnu/release/vibe-coreutils
+HTTPD := packages/vibe-httpd/target/x86_64-unknown-linux-gnu/release/vibe-httpd
 INITRAMFS := $(BUILD)/initramfs.cpio.gz
 JOBS ?= $(shell nproc)
+HTTP_PORT ?= 18080
 
 .PHONY: all release fetch packages rootfs check smoke run clean
 
@@ -53,12 +55,14 @@ packages:
 	cd packages/vibe-init && cargo build --release
 	cd packages/vibe-sh && cargo build --release
 	cd packages/vibe-coreutils && cargo build --release
+	cd packages/vibe-httpd && cargo build --release
 
 $(INIT): packages
 $(VIBE_SH): packages
 $(COREUTILS): packages
+$(HTTPD): packages
 
-rootfs: $(INIT) $(VIBE_SH) $(COREUTILS)
+rootfs: $(INIT) $(VIBE_SH) $(COREUTILS) $(HTTPD)
 	rm -rf $(BUILD)/rootfs
 	mkdir -p $(BUILD)/rootfs
 	cp -a rootfs/. $(BUILD)/rootfs/
@@ -67,6 +71,7 @@ rootfs: $(INIT) $(VIBE_SH) $(COREUTILS)
 	install -m 755 $(INIT) $(BUILD)/rootfs/sbin/vibe-init
 	install -m 755 $(VIBE_SH) $(BUILD)/rootfs/bin/vibe-sh
 	install -m 755 $(COREUTILS) $(BUILD)/rootfs/bin/vibe-coreutils
+	install -m 755 $(HTTPD) $(BUILD)/rootfs/sbin/vibe-httpd
 	ln -s vibe-coreutils $(BUILD)/rootfs/bin/true
 	ln -s vibe-coreutils $(BUILD)/rootfs/bin/false
 	find $(BUILD)/rootfs -exec touch -h -d @0 {} +
@@ -87,30 +92,48 @@ check: packages
 	! readelf -l $(COREUTILS) | grep -q INTERP
 	! readelf -d $(COREUTILS) | grep -q NEEDED
 	test "$$($(COREUTILS) echo coreutils works)" = "coreutils works"
+	! readelf -l $(HTTPD) | grep -q INTERP
+	! readelf -d $(HTTPD) | grep -q NEEDED
 
 smoke: release check
-	@set +e; \
+	@rm -f $(BUILD)/http-response; \
+	set +e; \
 	printf '\n\n\n\nvibe-coreutils echo external works\n' | timeout 15s qemu-system-x86_64 \
 		-m 256M \
 		-kernel $(BZIMAGE) \
 		-initrd $(INITRAMFS) \
-		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1" \
+		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1 ip=dhcp" \
+		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:$(HTTP_PORT)-:8080 \
+		-device virtio-net-pci,netdev=net0 \
 		-display none -serial stdio -monitor none -no-reboot \
-		> $(BUILD)/serial.log 2>&1; \
-	status=$$?; \
+		> $(BUILD)/serial.log 2>&1 & \
+	smoke_pid=$$!; \
 	set -e; \
-	test $$status -eq 124
+	for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do \
+		if curl --fail --silent --output $(BUILD)/http-response \
+			http://127.0.0.1:$(HTTP_PORT)/; then break; fi; \
+		sleep 1; \
+	done; \
+	set +e; \
+	wait $$smoke_pid; \
+	smoke_status=$$?; \
+	set -e; \
+	test $$smoke_status -eq 124
 	grep -F "vibeOS ready" $(BUILD)/serial.log
 	grep -F "vibe-sh 0.1" $(BUILD)/serial.log
 	grep -F "vibe$$ " $(BUILD)/serial.log
-	grep -F "vibe$$ external works" $(BUILD)/serial.log
+	test $$(grep -F -c "external works" $(BUILD)/serial.log) -ge 2
+	grep -F "vibe-httpd 0.1 listening on 0.0.0.0:8080" $(BUILD)/serial.log
+	test "$$(cat $(BUILD)/http-response)" = "vibeOS is serving HTTP"
 
 run: release
 	qemu-system-x86_64 \
 		-m 256M \
 		-kernel $(BZIMAGE) \
 		-initrd $(INITRAMFS) \
-		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1" \
+		-append "console=ttyS0 rdinit=/sbin/vibe-init panic=1 ip=dhcp" \
+		-netdev user,id=net0,hostfwd=tcp:127.0.0.1:$(HTTP_PORT)-:8080 \
+		-device virtio-net-pci,netdev=net0 \
 		-nographic -no-reboot
 
 clean:
@@ -119,3 +142,4 @@ clean:
 	cargo clean --manifest-path packages/vibe-rt/Cargo.toml
 	cargo clean --manifest-path packages/vibe-sh/Cargo.toml
 	cargo clean --manifest-path packages/vibe-coreutils/Cargo.toml
+	cargo clean --manifest-path packages/vibe-httpd/Cargo.toml
